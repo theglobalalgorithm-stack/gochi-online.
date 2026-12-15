@@ -99,7 +99,52 @@ async function dealNext(){
 $('connect').onclick=async()=>{try{$('connect').disabled=true;$('connectStatus').textContent='Connecting securely…';localStorage.setItem('gochiName',$('name').value.trim());const app=initializeApp(firebaseConfig);db=getDatabase(app);auth=getAuth(app);const credential=await signInAnonymously(auth);user=credential.user;$('connectStatus').textContent='Connected! Create a room or join with a code.';show('lobby',true)}catch(e){$('connectStatus').textContent='Connection failed: '+e.message;$('connect').disabled=false}};
 $('create').onclick=async()=>{try{const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';code=Array.from({length:6},()=>alphabet[Math.floor(Math.random()*alphabet.length)]).join('');host=true;const name=$('name').value.trim()||'Host';const player={uid:user.uid,name,seat:0,connected:true};const initial={hostUid:user.uid,phase:'lobby',round:0,dealer:3,leader:0,turn:0,bidTurn:0,players:{[user.uid]:player},totals:{},createdAt:Date.now()};await set(path('state'),initial);await set(path('players',user.uid),player);await attachRoom(code);toast('Room created. Share the code!')}catch(e){toast(e.message)}};
 $('join').onclick=async()=>{try{code=$('joinCode').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(code.length!==6)throw Error('Enter a 6-character room code.');const ss=await get(path('state'));if(!ss.exists())throw Error('Room not found.');const st=ss.val();if(st.phase!=='lobby')throw Error('Game already started.');const ps=Object.values((await get(path('players'))).val()||{});if(ps.length>=4)throw Error('Room is full.');if(ps.some(p=>p.uid===user.uid))throw Error('You are already in this room.');const seat=[0,1,2,3].find(i=>!ps.some(p=>p.seat===i));const p={uid:user.uid,name:$('name').value.trim()||'Player',seat,connected:true};await set(path('players',user.uid),p);await attachRoom(code);toast('Joined room!')}catch(e){toast(e.message)}};
-$('start').onclick=async()=>{try{await set(path('actions'),null);processed.clear();const ps=players(state),hands=createDeal(ps),counts=await saveDeal(ps,hands);await set(path('state'),{...state,phase:'review',round:1,dealer:0,leader:0,turn:0,bidTurn:0,bids:{},tricks:Object.fromEntries(ps.map(p=>[p.uid,0])),totals:Object.fromEntries(ps.map(p=>[p.uid,0])),handCounts:counts,ready:{},trick:[],leadSuit:null,trickNo:0,usedCards:[],history:[],processed:{}})}catch(e){toast(e.message)}};
+
+$('start').onclick = async () => {
+  let step = 'Clearing previous actions';
+
+  try {
+    await set(path('actions'), null);
+    processed.clear();
+
+    step = 'Checking four players';
+    const ps = players(state);
+
+    step = 'Creating and shuffling 52 cards';
+    const hands = createDeal(ps);
+
+    step = 'Distributing 13 cards to each player';
+    const counts = await saveDeal(ps, hands);
+
+    step = 'Updating game state';
+    await set(path('state'), {
+      ...state,
+      phase: 'review',
+      round: 1,
+      dealer: 0,
+      leader: 0,
+      turn: 0,
+      bidTurn: 0,
+      bids: {},
+      tricks: Object.fromEntries(ps.map(p => [p.uid, 0])),
+      totals: Object.fromEntries(ps.map(p => [p.uid, 0])),
+      handCounts: counts,
+      ready: {},
+      trick: [],
+      leadSuit: null,
+      trickNo: 0,
+      usedCards: [],
+      history: [],
+      processed: {}
+    });
+
+    toast('Game started! 52 cards distributed.');
+  } catch (e) {
+    console.error('GOCHI Start Game:', step, e);
+    toast(step + ': ' + e.message);
+  }
+};
+
 $('ready').onclick=()=>action({type:'ready'}).then(()=>toast('Ready. Waiting for everyone.'));
 $('submitBid').onclick=async()=>{if(bidPick===null)return;await action({type:'bid',bid:bidPick});show('bidModal',false);bidPick=null};
 $('next').onclick=()=>dealNext().catch(e=>toast(e.message));$('closeResult').onclick=()=>show('resultModal',false);
